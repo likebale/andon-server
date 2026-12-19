@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>안돈 서버 상태</title>
+<style>
+:root{color-scheme:light dark;--font:'Noto Sans KR','Noto Sans CJK KR','Malgun Gothic',system-ui,sans-serif}
+body{margin:0;padding:24px;font:15px/1.5 var(--font);background:Canvas;color:CanvasText}
+h1{font-size:22px;margin:0 0 4px}
+h2{font-size:18px;margin:28px 0 6px}
+.sub{color:GrayText;margin-bottom:8px}
+table{border-collapse:collapse;max-width:1200px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid color-mix(in srgb,CanvasText 15%,transparent);vertical-align:top}
+th{font-weight:600;font-size:13px;color:GrayText}
+td.num{text-align:right;font-variant-numeric:tabular-nums}
+.ok{color:#17a85c;font-weight:700}.bad{color:#e0393f;font-weight:700}.warn{color:#c98a00;font-weight:700}
+small{color:GrayText}
+a{color:inherit}
+</style>
+</head>
+<body>
+<h1 id="title">안돈 서버 상태</h1>
+<div class="sub" id="sub"></div>
+<div id="sites"></div>
+<script>
+const BASE = location.pathname.replace(/\/admin\/?$/, '');
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let TZ = 'Asia/Seoul';  // 서버 설정 시간대로 표시
+const t = iso => iso ? new Date(iso).toLocaleTimeString('ko-KR',{hour12:false,timeZone:TZ}) : '–';
+function siteBlock(x){
+  const head = x.offline ? `<span class="bad">통신 끊김</span>` : x.error ? `<span class="warn">일부 오류</span>` : `<span class="ok">정상</span>`;
+  return `<h2>${esc(x.name)} <small>(${esc(x.id)}, ${x.lines.length}라인)</small></h2>
+  <div class="sub">InfluxDB ${esc(x.influx_mode)}${x.influx_url ? ' · ' + esc(x.influx_url) : ''} · ${head} · 마지막 성공 ${t(x.last_ok)}${x.error ? ` <small>${esc(x.error)}</small>` : ''}</div>
+  <table>
+    <thead><tr><th width="90">라인</th><th width="60">화면</th><th width="160">생산 데이터</th><th width="120">현재 교대 실적 / 목표</th><th width="220">Target (시간당 · 교대 · OCT · OEE)</th><th width="80">상태</th><th width="120">연결된 TV</th></tr></thead>
+    <tbody>${x.lines.map(l => `<tr>
+      <td><b>${esc(l.name)}</b><br><small>${esc(l.id)}</small></td>
+      <td><a href="${BASE}/line/${encodeURIComponent(l.id)}" target="_blank">열기</a></td>
+      <td>${l.offline ? '<span class="bad">통신 끊김</span>' : l.source_ok ? '<span class="ok">정상</span>' : '<span class="warn">지연</span>'}${l.error ? `<br><small>${esc(l.error)}</small>` : ''}<br><small>마지막 성공 ${t(l.last_ok)}</small></td>
+      <td class="num">${l.actual ?? '–'} / ${l.target ?? '–'}</td>
+      <td>${l.plan ? `${l.plan.hourly_target} · ${l.plan.shift_target} · ${l.plan.oct_sec ?? '–'} · ${l.plan.oee_pct != null ? l.plan.oee_pct + '%' : '–'}<br><small>${l.plan.source === 'db' ? 'DB' : '<span class="warn">기본값</span>'}</small>` : '–'}</td>
+      <td>${l.offline || l.stopped === null ? '–' : l.stopped ? '<span class="bad">정지</span>' : '가동'}</td>
+      <td>${l.tvs.length ? l.tvs.map(v => `${esc(v.term || v.ip)} <small>${t(v.since)}부터</small>`).join('<br>') : '<span class="warn">연결 없음</span>'}</td>
+    </tr>`).join('')}</tbody>
+  </table>`;
+}
+async function load(){
+  try{
+    const s = await (await fetch(`${BASE}/api/status`)).json();
+    TZ = s.server.timezone || TZ;
+    document.getElementById('title').textContent = `${s.server.name} 상태 · 군산 + 익산`;
+    const tg = s.target;
+    document.getElementById('sub').innerHTML =
+      `마지막 수집 ${t(s.last_tick)} · Target(${esc(tg.mode)}) 동기화 ${t(tg.last_ok)} ` +
+      (tg.error ? `<span class="bad">실패: ${esc(tg.error)}</span>` : '<span class="ok">정상</span>');
+    document.getElementById('sites').innerHTML = s.sites.map(siteBlock).join('');
+  }catch(e){ document.getElementById('sub').innerHTML = `<span class="bad">서버 응답 없음</span>`; }
+}
+load(); setInterval(load, 5000);
+</script>
+</body>
+</html>

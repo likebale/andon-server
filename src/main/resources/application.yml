@@ -1,0 +1,122 @@
+# war 안의 기본 설정. 운영 값은 war 밖의 andon.yml 로 덮어쓴다 (README 참고).
+#   찾는 순서: -Dandon.config=경로 > 환경변수 ANDON_CONFIG > ${catalina.base}/conf/andon/andon.yml > ./config/andon.yml
+# 아래 ${ANDON_...:기본값} 은 환경변수가 있으면 그 값을 쓴다.
+spring:
+  application:
+    name: andon
+  main:
+    banner-mode: "off"
+  jackson:
+    default-property-inclusion: always
+  mvc:
+    async:
+      request-timeout: -1   # SSE 연결 시간은 andon.sse-timeout-min 으로 관리
+
+server:
+  servlet:
+    encoding:
+      charset: UTF-8
+      force: true
+
+logging:
+  file:
+    # 운영 Tomcat: ${catalina.base}/logs/andon.log (일별 회전, 30일 보관)
+    name: "${ANDON_LOG:${catalina.base:.}/logs/andon.log}"
+  logback:
+    rollingpolicy:
+      file-name-pattern: "${LOG_FILE}.%d{yyyy-MM-dd}.%i.gz"
+      max-history: 30
+      max-file-size: 50MB
+  threshold:
+    console: WARN          # catalina.out 에는 경고 이상만
+  level:
+    root: INFO
+    com.zaxxer.hikari: WARN
+
+andon:
+  server:
+    name: 안돈 서버
+    timezone: Asia/Seoul
+  slot-seconds: 15          # 격자 한 칸 (초)
+  shift-hours: 8
+  # 가정: 교대 시작 시각. 실제 값으로 바꾸세요. (두 공장 공통) 시각은 꼭 따옴표로.
+  shifts:
+    - {name: 1교대, start: "07:00"}
+    - {name: 2교대, start: "15:00"}
+    - {name: 3교대, start: "23:00"}
+  stop-alert-slots: 4       # 빨강 4칸(1분) 연속이면 상단 "정지"
+  late-data-slots: 4        # 매 수집 때 최근 4칸은 다시 읽음 (늦게 들어온 데이터 반영)
+  poll-delay-sec: 2
+  offline-after-sec: 45     # 공장 InfluxDB 조회가 45초 넘게 실패하면 그 공장 라인 TV 에 "통신 끊김"
+  # Target 캐시 (H2 파일 DB, 확장자 없이). 운영: ${catalina.base}/data/andon/andon-cache.mv.db
+  cache-path: "${ANDON_CACHE:${catalina.base:.}/data/andon/andon-cache}"
+  fetch-threads: 8
+  sse-timeout-min: 30
+
+  # Target: RDB 한 곳. 라인마다 고정값 (시간당, 교대, OCT, OEE). 날짜, 교대와 상관없고 바뀌면 UPDATE.
+  # RDB 에 값이 없는 라인은 아래 lines[] 의 *-default 값을 쓴다 (DB 에서 빼면 다음 동기화부터 기본값). 읽기 전용 계정 사용.
+  # 쿼리 결과가 0건이면 사고로 보고 마지막 값을 계속 쓴다. 정말로 전 라인을 기본값으로 돌리려면
+  # Tomcat 정지 → andon-cache.mv.db 삭제 → 시작.
+  target:
+    mode: "${ANDON_TARGET_MODE:sql}"     # mock | sql
+    url: "${ANDON_RDB_URL:}"              # MySQL 8.x 예: jdbc:mysql://10.1.0.20:3306/andon?serverTimezone=UTC&characterEncoding=UTF-8
+    username: "${ANDON_RDB_USER:}"
+    password: "${ANDON_RDB_PASSWORD:}"
+    sync-interval-sec: 300
+    timeout-sec: 10
+    # 결과 컬럼: line_id, hourly_target (필수), shift_target, oct_sec, oee_pct (있으면 사용). 바인드 변수 없음.
+    query: |
+      SELECT line_code AS line_id, hourly_target, shift_target, oct_sec, oee_pct
+        FROM andon_line_target
+       WHERE use_yn = 'Y'
+
+  # 가정: InfluxDB 데이터 모양(measurement, field, 태그)은 두 공장이 같다고 봄.
+  # 라인 Target 기본값: hourly-target-default(Qty per Time), shift-target-default(Qty per Shift), oct-sec(OCT), oee-pct(OEE %)
+  # 빨강 기준: 빈 15초 칸이 올림(OCT/15) 칸 이상 이어지면 빨강 (예: OCT 20.3초 → 2칸). red-after-empty-slots 로 더 늘릴 수 있음
+  # 익산 influx-tag 는 아직 모름 (임시로 라인 id). 군산 4라인은 이름과 값을 받으면 채울 것
+  sites:
+    - id: GS
+      name: 군산공장
+      influx:
+        mode: "${ANDON_GS_INFLUX_MODE:mock}"     # mock | v1 | v2
+        url: "${ANDON_GS_INFLUX_URL:http://10.10.0.10:8086}"
+        timeout-sec: 8
+        token: "${ANDON_GS_INFLUX_TOKEN:}"       # v2
+        org: "${ANDON_GS_INFLUX_ORG:}"           # v2
+        bucket: "${ANDON_GS_INFLUX_BUCKET:}"     # v2
+        database: "${ANDON_GS_INFLUX_DB:}"       # v1
+        username: "${ANDON_GS_INFLUX_USER:}"     # v1
+        password: "${ANDON_GS_INFLUX_PASSWORD:}" # v1
+        measurement: production
+        field: count
+        line-tag: line
+        count-mode: increment    # increment(포인트=생산 수량) | counter(누적 카운터)
+      lines:
+        - {id: GS-01, name: "군산 1라인", influx-tag: GS-01, hourly-target-default: 300, shift-target-default: 2400}   # 임시값
+        - {id: GS-02, name: "군산 2라인", influx-tag: GS-02, hourly-target-default: 300, shift-target-default: 2400}   # 임시값
+        - {id: GS-03, name: "군산 3라인", influx-tag: GS-03, hourly-target-default: 300, shift-target-default: 2400}   # 임시값
+        - {id: GS-04, name: "군산 4라인", influx-tag: GS-04, hourly-target-default: 300, shift-target-default: 2400}   # 임시값
+    - id: IS
+      name: 익산공장
+      influx:
+        mode: "${ANDON_IS_INFLUX_MODE:mock}"
+        url: "${ANDON_IS_INFLUX_URL:http://10.20.0.10:8086}"
+        timeout-sec: 8
+        token: "${ANDON_IS_INFLUX_TOKEN:}"
+        org: "${ANDON_IS_INFLUX_ORG:}"
+        bucket: "${ANDON_IS_INFLUX_BUCKET:}"
+        database: "${ANDON_IS_INFLUX_DB:}"
+        username: "${ANDON_IS_INFLUX_USER:}"
+        password: "${ANDON_IS_INFLUX_PASSWORD:}"
+        measurement: production
+        field: count
+        line-tag: line
+        count-mode: increment
+      lines:
+        - {id: IS-01, name: "HNP1", influx-tag: IS-01, hourly-target-default: 370, shift-target-default: 2970, oct-sec: 6.8, oee-pct: 70.1}
+        - {id: IS-02, name: "HNP2", influx-tag: IS-02, hourly-target-default: 365, shift-target-default: 2920, oct-sec: 7.0, oee-pct: 71.0}
+        - {id: IS-03, name: "BTF", influx-tag: IS-03, hourly-target-default: 950, shift-target-default: 7640, oct-sec: 2.5, oee-pct: 66.3}
+        - {id: IS-04, name: "Assy1", influx-tag: IS-04, hourly-target-default: 165, shift-target-default: 1350, oct-sec: 15.2, oee-pct: 71.3}
+        - {id: IS-05, name: "Assy2", influx-tag: IS-05, hourly-target-default: 165, shift-target-default: 1360, oct-sec: 15.0, oee-pct: 70.8}
+        - {id: IS-06, name: "Final1", influx-tag: IS-06, hourly-target-default: 185, shift-target-default: 1510, oct-sec: 20.3, oee-pct: 106.4}
+        - {id: IS-07, name: "Final2", influx-tag: IS-07, hourly-target-default: 185, shift-target-default: 1530, oct-sec: 20.0, oee-pct: 106.3}

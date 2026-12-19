@@ -1,0 +1,99 @@
+# 안돈 서버 운영 설정 (war 밖에 두는 파일)
+# 예시 파일. 복사해서 andon.yml 로 만들고 <...> 값을 채운다. 실제 andon.yml 은 git 에 올리지 않는다 (.gitignore).
+#   A안: /opt/tomcat10/instance2/conf/andon/andon.yml  (install-instance.sh 가 이 예시를 복사)
+#   B안: setenv.sh 에 -Dandon.config=/opt/tomcat10/instance1/conf/andon/andon.yml
+# InfluxDB 토큰, RDB 비밀번호가 들어가므로 권한 640 (root:tomcat), 저장소나 메일로 돌리지 마세요.
+# 수정 후에는 Tomcat 인스턴스 재시작 (A안: sudo systemctl restart andon-tomcat).
+#
+# 실제 값으로 바꿀 곳: 교대 시각, sites[*].influx (mode, url, 계정), target (mode: sql, url, 계정, query), 라인 이름/태그
+# 목록(shifts, sites, lines)은 이 파일 것이 war 기본값을 통째로 대신한다.
+
+andon:
+  server:
+    name: 안돈 서버
+    timezone: Asia/Seoul
+  slot-seconds: 15          # 격자 한 칸 (초)
+  shift-hours: 8
+  # 가정: 교대 시작 시각. 실제 값으로 바꾸세요. (두 공장 공통) 시각은 꼭 따옴표로.
+  shifts:
+    - {name: 1교대, start: "07:00"}
+    - {name: 2교대, start: "15:00"}
+    - {name: 3교대, start: "23:00"}
+  stop-alert-slots: 4       # 빨강 4칸(1분) 연속이면 상단 "정지"
+  late-data-slots: 4        # 매 수집 때 최근 4칸은 다시 읽음 (늦게 들어온 데이터 반영)
+  poll-delay-sec: 2
+  offline-after-sec: 45     # 공장 InfluxDB 조회가 45초 넘게 실패하면 그 공장 라인 TV 에 "통신 끊김"
+  # Target 캐시 (H2 파일 DB). 적지 않으면 <Tomcat 인스턴스>/data/andon/andon-cache.mv.db
+  # cache-path: "/opt/tomcat10/instance2/data/andon/andon-cache"
+  fetch-threads: 8
+  sse-timeout-min: 30
+
+  # Target: RDB 한 곳. 라인마다 고정값 (시간당, 교대, OCT, OEE). 날짜, 교대와 상관없고 바뀌면 UPDATE.
+  # RDB 에 값이 없는 라인은 아래 lines[] 의 *-default 값을 쓴다 (DB 에서 빼면 다음 동기화부터 기본값). 읽기 전용 계정 사용.
+  # 쿼리 결과가 0건이면 사고로 보고 마지막 값을 계속 쓴다. 정말로 전 라인을 기본값으로 돌리려면
+  # Tomcat 정지 → andon-cache.mv.db 삭제 → 시작.
+  target:
+    mode: "sql"     # mock | sql  ← RDB 연결 후 sql
+    url: "jdbc:mysql://<호스트>:3306/<스키마>?serverTimezone=UTC&characterEncoding=UTF-8"
+    username: "<계정>"
+    password: "<비밀번호>"
+    sync-interval-sec: 300
+    timeout-sec: 10
+    # 결과 컬럼: line_id, hourly_target (필수), shift_target, oct_sec, oee_pct (있으면 사용). 바인드 변수 없음.
+    query: |
+      SELECT line_code AS line_id, hourly_target, shift_target, oct_sec, oee_pct
+        FROM andon_line_target
+       WHERE use_yn = 'Y'
+
+  # 가정: InfluxDB 데이터 모양(measurement, field, 태그)은 두 공장이 같다고 봄.
+  # 라인 Target 기본값: hourly-target-default(Qty per Time), shift-target-default(Qty per Shift), oct-sec(OCT), oee-pct(OEE %)
+  # 빨강 기준: 빈 15초 칸이 올림(OCT/15) 칸 이상 이어지면 빨강 (예: OCT 20.3초 → 2칸). red-after-empty-slots 로 더 늘릴 수 있음
+  # 익산 influx-tag 는 센서 tagName. IS-06 외에는 아직 모름 (임시로 라인 id). 군산 4라인은 이름과 값을 받으면 채울 것
+  sites:
+    - id: GS
+      name: 군산공장
+      influx:
+        mode: "mock"     # mock | v1 | v2  ← 실제 InfluxDB 버전에 맞게
+        url: "http://<InfluxDB 호스트>:8086"
+        timeout-sec: 8
+        token: ""       # v2
+        org: ""           # v2
+        bucket: ""     # v2
+        database: "<DB 이름>"       # v1
+        username: "<계정>"     # v1
+        password: "<비밀번호>" # v1
+        measurement: production
+        field: count
+        line-tag: line
+        count-mode: increment    # increment(포인트=생산 수량) | counter(누적 카운터)
+      lines:
+        - {id: GS-01, name: "군산 1라인", influx-tag: GS-01, hourly-target-default: 300, shift-target-default: 2400, oct-sec: 6.8, oee-pct: 70.1}   # 임시값
+        - {id: GS-02, name: "군산 2라인", influx-tag: GS-02, hourly-target-default: 300, shift-target-default: 2400, oct-sec: 6.8, oee-pct: 70.1}   # 임시값
+        - {id: GS-03, name: "군산 3라인", influx-tag: GS-03, hourly-target-default: 300, shift-target-default: 2400, oct-sec: 6.8, oee-pct: 70.1}   # 임시값
+        - {id: GS-04, name: "군산 4라인", influx-tag: GS-04, hourly-target-default: 300, shift-target-default: 2400, oct-sec: 6.8, oee-pct: 70.1}   # 임시값
+    - id: IS
+      name: 익산공장
+      influx:
+        mode: "mock"
+        url: "http://<InfluxDB 호스트>:8086"
+        timeout-sec: 8
+        token: ""
+        org: ""
+        bucket: ""
+        database: "<DB 이름>"
+        username: "<계정>"
+        password: "<비밀번호>"
+        measurement: production        # ← 실제 measurement 이름 확인
+        # 센서 1개 = 라인 1개. 센서 값(value)은 1(감지)/0, 바뀔 때만 저장(CoV) → 1 의 합 = 생산 수량
+        field: value
+        line-tag: tagName              # 센서 tagName 으로 거름 (workCenter 와 상관없이 유일)
+        count-mode: increment
+      # influx-tag = 그 라인 생산 센서의 tagName 전체 경로
+      lines:
+        - {id: "HNP1", name: "HNP1", influx-tag: "IK/HNP1/LAM/UNLOAD/PLTS/6XRB/VCUU/STT/~/ACT", hourly-target-default: 370, shift-target-default: 2970, oct-sec: 6.8, oee-pct: 70.1}
+        - {id: "HNP2", name: "HNP2", influx-tag: "IK/HNP2/LAM/UNLOAD/PLTS/6XRB/VCUU/STT/~/ACT", hourly-target-default: 365, shift-target-default: 2920, oct-sec: 7.0, oee-pct: 71.0}
+        - {id: "BTF", name: "BTF", influx-tag: "IK/BTF/LAM/UNLOAD/PLTS/6XRB/VCUU/STT/~/ACT", hourly-target-default: 950, shift-target-default: 7640, oct-sec: 2.5, oee-pct: 66.3}
+        - {id: "LSL1_ASSY", name: "LSL1_ASSY", influx-tag: "IK/LSL1_ASS/LAM/UNLOAD/PLTS/6XRB/VCUU/STT/~/ACT", hourly-target-default: 165, shift-target-default: 1350, oct-sec: 15.2, oee-pct: 71.3}
+        - {id: "LSL2_ASSY", name: "LSL2_ASSY", influx-tag: "IK/LSL2_ASS/LAM/UNLOAD/PLTS/6XRB/VCUU/STT/~/ACT", hourly-target-default: 165, shift-target-default: 1360, oct-sec: 15.0, oee-pct: 70.8}
+        - {id: "LSL1_FINAL", name: "LSL1_FINAL", influx-tag: "IK/LSL1_FNL/FINSP/UNLOAD/PLTS/6XRB/GLSS/PLCC/~/ACT", hourly-target-default: 185, shift-target-default: 1510, oct-sec: 20.3, oee-pct: 106.4}
+        - {id: "LSL2_FINAL", name: "LSL2_FINAL", influx-tag: "IK/LSL2_FNL/FINSP/UNLOAD/PLTS/6XRB/GLSS/PLCC/~/ACT", hourly-target-default: 185, shift-target-default: 1530, oct-sec: 20.0, oee-pct: 106.3}

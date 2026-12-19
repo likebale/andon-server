@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>안돈</title>
+<!-- 시안 D: 교대 카드 3개 + 15초 격자(현재 교대 8줄 x 240칸). 시안 C 의 시간대별 막대는 뺐다 (사용자 결정 2026-12-17)
+     공장망에는 인터넷이 없으므로 웹폰트를 쓰지 않는다. 단말에 fonts-noto-cjk(또는 맑은 고딕) 설치 -->
+<style>
+:root{color-scheme:dark;--bg:#0e1114;--panel:#171b20;--line:#262c33;--ink:#f3f5f6;--mute:#8d97a1;
+--ok:#17a85c;--okdim:#0f6b3b;--ng:#d9363e;--warn:#e9a91c;--now:#3b9eff;--empty:#22282f;
+--font:'Noto Sans KR','Noto Sans CJK KR','Malgun Gothic','맑은 고딕',system-ui,sans-serif}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:500 16px/1.4 var(--font);overflow:hidden;cursor:none}
+.tv{height:100vh;display:grid;grid-template-rows:auto minmax(0,30fr) minmax(0,70fr) auto;gap:1.7vh;padding:1.2vh 1.4vw}
+.num{font-variant-numeric:tabular-nums}
+header{display:flex;align-items:center;gap:1.4vw;padding:0 .4vw}
+header h1{margin:0;font:700 clamp(20px,3.4vh,44px)/1.05 var(--font);letter-spacing:-.01em}
+header .eq{color:var(--mute);font-size:clamp(13px,2.1vh,26px)}
+.notice{background:#4a3a0e;color:#ffd97a;border-radius:1vh;padding:.4vh 1vw;font-size:clamp(12px,1.8vh,22px);display:none}
+.notice.show{display:block}
+.state{margin-left:auto;display:flex;align-items:center;gap:.6vw;font-size:clamp(14px,2.2vh,28px);font-weight:700;padding:.4vh 1.1vw;border-radius:99px;background:var(--panel);transition:background .3s}
+.state b{font-variant-numeric:tabular-nums}
+.dot{width:1.4vh;height:1.4vh;min-width:10px;min-height:10px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 0 var(--ok);animation:pulse 2s infinite}
+.state.wait .dot{background:var(--mute);animation:none}
+.state.stop{background:var(--ng);animation:blink 1s steps(2) infinite}
+.state.stop .dot{background:#fff;animation-duration:.8s}
+@keyframes pulse{70%{box-shadow:0 0 0 1vh transparent}}
+@keyframes blink{50%{background:#8f1f24}}
+
+/* 교대 카드 */
+.cards{display:grid;grid-template-columns:repeat(var(--nshift,3),minmax(0,1fr));gap:1.2vw}
+.card{border-radius:1.2vh;padding:1.1vh 1.4vw;display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:auto minmax(0,1fr);gap:.2vh 1vw;background:var(--ok);transition:background .6s}
+.card.ng{background:var(--ng)}
+.card.live{outline:.4vh solid var(--ink);outline-offset:.35vh}
+.card .hd{grid-column:1/-1;display:flex;align-items:baseline;gap:.8vw;font-size:clamp(13px,2.2vh,28px);font-weight:700}
+.card .hd small{font-weight:500;opacity:.8;font-size:.8em}
+.card .tag{margin-left:auto;font-size:.7em;background:rgba(0,0,0,.25);padding:.1vh .8vw;border-radius:99px}
+.fig{display:grid;align-content:center;gap:.1vh}
+.fig label{font-size:clamp(11px,1.7vh,22px);opacity:.85}
+.fig b{font:700 clamp(30px,min(9vh,5.4vw),120px)/1 var(--font);font-variant-numeric:tabular-nums;letter-spacing:-.02em;justify-self:start}
+.fig .sub{white-space:nowrap;font-size:clamp(12px,min(2.4vh,1.4vw),32px);margin-top:.2vh}
+.fig .sub+.sub{margin-top:0}
+.fig .sub span{font-weight:700;font-size:1.25em;font-variant-numeric:tabular-nums}
+.fig .sub .full{font-size:1em;opacity:.8;font-variant-numeric:tabular-nums}
+.bump{animation:bump .5s}
+@keyframes bump{30%{transform:scale(1.06);text-shadow:0 0 2vh rgba(255,255,255,.6)}}
+.ring{align-self:center;height:100%;max-height:21vh;aspect-ratio:1;position:relative}
+.ring svg{width:100%;height:100%;transform:rotate(-90deg)}
+.ring circle{fill:none;stroke-width:10}
+.ring .bgc{stroke:rgba(0,0,0,.22)}
+.ring .fg{stroke:#fff;stroke-linecap:round;transition:stroke-dashoffset .6s}
+.ring span{position:absolute;inset:0;display:grid;place-items:center;font:700 clamp(16px,4.6vh,60px)/1 var(--font)}
+
+.top{display:flex;flex-wrap:wrap;gap:.3vh 1.4vw;align-items:baseline;font-size:clamp(11px,1.8vh,24px);color:var(--mute)}
+.top strong{color:var(--ink);font-size:1.15em}
+.key{display:inline-flex;align-items:center;gap:.4vw}
+.key i{width:1.3vh;height:1.3vh;min-width:9px;min-height:9px;border-radius:2px;display:inline-block}
+
+/* 15초 격자 */
+.board{background:var(--panel);border-radius:1.2vh;padding:.9vh 1.2vw;display:grid;grid-template-rows:auto auto minmax(0,1fr);gap:.5vh}
+.scale,.row{display:grid;grid-template-columns:4.4vw minmax(0,1fr) 12vw;gap:1vw;align-items:center}
+.scale .ticks{position:relative;height:2vh;font-size:clamp(10px,1.4vh,18px);color:var(--mute)}
+.scale .ticks span{position:absolute;transform:translateX(-50%);white-space:nowrap}
+.scale .ticks span:first-child{transform:none}.scale .ticks span:last-child{transform:translateX(-100%)}
+.scale .hd{font-size:clamp(10px,1.4vh,18px);color:var(--mute);display:flex;justify-content:space-between}
+.rows{display:grid;grid-template-rows:repeat(var(--hours,8),minmax(0,1fr));gap:.5vh}
+.hr{font:700 clamp(12px,2.4vh,32px) var(--font);color:var(--mute);font-variant-numeric:tabular-nums}
+.row.cur .hr{color:var(--now)}
+.cells{height:100%;display:grid;grid-template-columns:repeat(var(--per,240),minmax(0,1fr));column-gap:1px}
+.cells i{background:var(--empty)}
+.cells i:nth-child(60n+1){margin-left:2px}
+.cells i.g{background:var(--ok)}
+.cells i.w{background:var(--okdim)}
+.cells i.r{background:var(--ng)}
+.cells i.u{background:repeating-linear-gradient(45deg,#3a3f45 0 3px,#22282f 3px 6px)}
+.cells i.c{background:var(--now);animation:cur .8s ease-in-out infinite alternate}
+@keyframes cur{to{opacity:.35}}
+.row.future .cells i{background:#1b2026}
+.cnt{display:flex;align-items:baseline;justify-content:space-between;gap:.6vw}
+.cnt b{font:700 clamp(14px,3.4vh,44px)/1 var(--font);font-variant-numeric:tabular-nums}
+.cnt b.ok{color:#3fd486}.cnt b.ng{color:#ff6a6f}.cnt b.miss{color:var(--mute)}
+.cnt span{font-size:clamp(10px,1.6vh,20px);color:var(--mute);text-align:right;line-height:1.2;white-space:nowrap}
+.cnt span em{font-style:normal;color:#ff6a6f}
+
+footer{display:flex;align-items:center;gap:2vw;padding:0 .4vw;font:700 clamp(13px,2.4vh,32px) var(--font);font-variant-numeric:tabular-nums}
+footer .clock{font-size:1.2em}
+footer .meta{margin-left:auto;font-weight:400;font-size:clamp(11px,1.5vh,18px);color:var(--mute);text-align:right;line-height:1.3}
+footer .meta .bad{color:var(--warn)}
+
+/* 통신 끊김: 서버와 끊김(SSE) 또는 이 라인 공장의 InfluxDB 회선 끊김 */
+.banner{position:fixed;left:50%;top:45%;transform:translate(-50%,-50%);background:rgba(20,22,26,.95);border:3px solid var(--warn);border-radius:16px;padding:3vh 4vw;text-align:center;font:700 clamp(20px,4.4vh,56px)/1.3 var(--font);color:var(--warn);display:none;z-index:5;max-width:80vw}
+.banner small{display:block;font-size:.45em;color:var(--ink);font-weight:500;margin-top:1.2vh}
+body.offline .banner{display:block}
+body.offline .tv{opacity:.4}
+</style>
+</head>
+<body>
+<div class="tv">
+  <header>
+    <h1 id="lineName">…</h1>
+    <span class="eq" id="equip"></span>
+    <span class="notice" id="notice"></span>
+    <div class="state wait" id="state"><span class="dot"></span><span id="stTxt">연결 중</span><b id="stDur"></b></div>
+  </header>
+
+  <section class="cards" id="cards"></section>
+
+  <section class="board">
+    <div class="top">
+      <strong>15초 단위 가동 현황</strong>
+      <span id="shiftLbl"></span>
+      <span class="key"><i style="background:var(--ok)"></i>카운트 있음</span>
+      <span class="key"><i style="background:var(--ng)"></i>15초간 카운트 없음</span>
+      <span class="key"><i style="background:var(--now)"></i>지금 체크 중</span>
+    </div>
+    <div class="scale">
+      <span></span>
+      <div class="ticks"><span style="left:0">0분</span><span style="left:25%">15분</span><span style="left:50%">30분</span><span style="left:75%">45분</span><span style="left:100%">60분</span></div>
+      <div class="hd"><span>수량</span><span>목표 · 정지</span></div>
+    </div>
+    <div class="rows" id="rows"></div>
+  </section>
+
+  <footer>
+    <span id="date"></span>
+    <span class="clock" id="clock"></span>
+    <span class="meta" id="meta"></span>
+  </footer>
+</div>
+<div class="banner" id="banner"><span id="bannerTxt">서버 통신 끊김</span><small id="bannerSub">자동으로 다시 연결합니다</small></div>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const pad = n => String(n).padStart(2,'0');
+const fmt = n => Number(n).toLocaleString('ko-KR');
+// 시각은 TV 단말의 시간대가 아니라 서버 설정 시간대로 표시한다
+let tz = 'Asia/Seoul', dtf = null;
+function parts(ms){
+  if (!dtf) dtf = new Intl.DateTimeFormat('en-GB',{timeZone:tz,hourCycle:'h23',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',weekday:'short'});
+  const o = {}; for (const p of dtf.formatToParts(new Date(ms))) o[p.type] = p.value; return o;
+}
+const WD = {Sun:'일',Mon:'월',Tue:'화',Wed:'수',Thu:'목',Fri:'금',Sat:'토'};
+const hm = iso => { if(!iso) return '–'; const p=parts(Date.parse(iso)); return `${p.hour}:${p.minute}`; };
+const hms = ms => { if(!ms) return '–'; const p=parts(typeof ms==='string'?Date.parse(ms):ms); return `${p.hour}:${p.minute}:${p.second}`; };
+const mmss = s => `${Math.floor(s/60)}분 ${pad(s%60)}초`;
+const CLS = {g:'g',r:'r',w:'w',u:'u',c:'c','.':''};
+
+// war 가 ROOT(/) 로 배포되든 /andon 같은 context 로 배포되든 같은 화면이 동작하도록 주소 앞부분을 구한다
+const BASE = location.pathname.replace(/\/line\/[^/]*$/, '');
+const lineId = decodeURIComponent(location.pathname.split('/').filter(Boolean).pop());
+const term = new URLSearchParams(location.search).get('term') || '';
+let snap = null, lastMsg = 0, clockOffset = 0;
+
+// ---------- 교대 카드 ----------
+let cardsBuilt = 0;
+const prevActual = {};
+function buildCards(n){
+  document.documentElement.style.setProperty('--nshift', n);
+  $('cards').innerHTML = Array.from({length:n},(_,i)=>`
+    <article class="card" id="c${i}">
+      <div class="hd"><span id="n${i}"></span><small id="r${i}"></small><span class="tag" id="g${i}"></span></div>
+      <div class="fig">
+        <label>실적</label><b id="a${i}">–</b>
+        <div class="sub">목표 <span id="t${i}">–</span><small class="full" id="f${i}"></small></div>
+        <div class="sub">차이 <span id="d${i}"></span></div>
+      </div>
+      <div class="ring"><svg viewBox="0 0 100 100"><circle class="bgc" cx="50" cy="50" r="42"/><circle class="fg" id="p${i}" cx="50" cy="50" r="42" stroke-dasharray="263.9" stroke-dashoffset="263.9"/></svg><span id="q${i}">0%</span></div>
+    </article>`).join('');
+  cardsBuilt = n;
+}
+function renderCards(list){
+  if (cardsBuilt !== list.length) buildCards(list.length);
+  list.forEach((c,i)=>{
+    const el = $('c'+i);
+    el.classList.toggle('ng', !c.ok);
+    el.classList.toggle('live', c.live);
+    $('n'+i).textContent = c.name;
+    $('r'+i).textContent = `${hm(c.start)} ~ ${hm(c.end)}`;
+    $('g'+i).textContent = (c.live ? '진행 중' : '종료') + (c.missing_slots ? ' · 데이터 누락' : '');
+    const a = $('a'+i);
+    a.textContent = fmt(c.actual);
+    if (prevActual[i] !== undefined && prevActual[i] !== c.actual){ a.classList.remove('bump'); void a.offsetWidth; a.classList.add('bump'); }
+    prevActual[i] = c.actual;
+    $('t'+i).textContent = fmt(c.target);
+    // 진행 중인 교대: "현재까지 목표 / 교대 전체 목표". 끝난 교대는 둘이 같으므로 하나만
+    $('f'+i).textContent = c.live && c.target_full != null ? ` / ${fmt(c.target_full)}` : '';
+    const diff = c.actual - c.target;
+    $('d'+i).textContent = `${diff>=0?'+':'−'}${fmt(Math.abs(diff))}`;
+    $('q'+i).textContent = c.pct + '%';
+    $('p'+i).style.strokeDashoffset = 263.9*(1 - Math.min(c.pct,100)/100);
+  });
+}
+
+// ---------- 15초 격자 ----------
+let built = 0, cellEls = [], cls = [];
+function buildGrid(s){
+  const per = s.slots_per_hour, hours = s.hours.length;
+  document.documentElement.style.setProperty('--per', per);
+  document.documentElement.style.setProperty('--hours', hours);
+  $('rows').innerHTML = Array.from({length:hours},(_,h)=>`
+    <div class="row" id="row${h}">
+      <span class="hr" id="hl${h}"></span>
+      <div class="cells">${'<i></i>'.repeat(per)}</div>
+      <div class="cnt"><b id="hc${h}">–</b><span id="hs${h}"></span></div>
+    </div>`).join('');
+  cellEls = [...document.querySelectorAll('.cells i')];
+  cls = new Array(cellEls.length).fill(null);
+  built = per*hours;
+}
+function renderGrid(s){
+  if (built !== s.slots.length) buildGrid(s);
+  $('shiftLbl').textContent = `${s.shift.name} ${hm(s.shift.start)} ~ ${hm(s.shift.end)}`;
+  for (let i=0;i<s.slots.length;i++){
+    const c = CLS[s.slots[i]] ?? '';
+    if (cls[i] !== c){ cellEls[i].className = c; cls[i] = c; }
+  }
+  const curH = Math.floor(s.cur / s.slots_per_hour);
+  s.hours.forEach((h,i)=>{
+    const row = $('row'+i);
+    row.classList.toggle('cur', i===curH);
+    row.classList.toggle('future', !!h.future);
+    $('hl'+i).textContent = pad(h.label)+':00';
+    const b = $('hc'+i);
+    if (h.future){ b.textContent='–'; b.className=''; $('hs'+i).textContent=''; return; }
+    b.textContent = fmt(h.count); b.className = h.missing_slots ? 'miss' : h.ok ? 'ok' : 'ng';
+    $('hs'+i).innerHTML = `목표 ${fmt(h.target)}<br>${h.down_sec ? `<em>정지 ${mmss(h.down_sec)}</em>` : '정지 없음'}`;
+  });
+}
+
+function render(s){
+  if (s.timezone && s.timezone !== tz){ tz = s.timezone; dtf = null; }
+  document.title = `안돈 ${s.line.name}`;
+  $('lineName').textContent = s.line.name;
+  $('equip').textContent = s.line.equipment || '';
+  renderCards(s.shifts);
+  renderGrid(s);
+
+  $('state').className = 'state' + (s.source.offline ? ' wait' : s.state.stopped ? ' stop' : '');
+  $('stTxt').textContent = s.source.offline ? '데이터 없음' : s.state.stopped ? '정지' : '가동 중';
+  $('stDur').textContent = s.state.stopped ? `${mmss(s.state.stopped_sec)}째` : '';
+
+  // 작은 경고는 헤더에
+  const msg = !s.source.ok && !s.source.offline ? `생산 데이터 수신 지연 · 마지막 성공 ${hms(s.source.last_ok)}`
+            : s.target.source === 'default' ? 'Target 미수신 · 기본값 사용' : '';
+  const n = $('notice'); n.textContent = msg; n.classList.toggle('show', !!msg);
+  const tBad = s.target.error ? ' class="bad"' : '';
+  const tg = s.target, plan = [];
+  if (tg.oct_sec != null) plan.push(`OCT ${tg.oct_sec.toFixed(1)}초`);
+  if (tg.oee_pct != null) plan.push(`OEE ${tg.oee_pct.toFixed(1)}%`);
+  $('meta').innerHTML = `${s.site.name} · ${s.line.id}${plan.length ? ' · ' + plan.join(' · ') : ''}<br><span${tBad}>Target 동기화 ${hm(tg.synced_at)}${tg.error ? ' (실패 중)' : ''}</span>`;
+}
+
+function tick(){
+  const p = parts(Date.now() + clockOffset);
+  $('date').textContent = `${p.year}-${p.month}-${p.day} (${WD[p.weekday]})`;
+  $('clock').textContent = `${p.hour}:${p.minute}:${p.second}`;
+  // 1) 서버와 3칸(45초) 넘게 끊김  2) 서버는 살아 있지만 이 라인 공장의 InfluxDB 회선이 끊김
+  const limit = (snap ? snap.slot_seconds : 15) * 3 * 1000;
+  const serverOff = !!snap && Date.now() - lastMsg > limit;
+  const siteOff = !!snap && !serverOff && snap.source.offline;
+  document.body.classList.toggle('offline', serverOff || siteOff);
+  if (serverOff){
+    $('bannerTxt').textContent = '서버 통신 끊김';
+    $('bannerSub').textContent = `마지막 수신 ${hms(lastMsg)} · 자동으로 다시 연결합니다`;
+  } else if (siteOff){
+    $('bannerTxt').textContent = `${snap.site.name} 생산 데이터 통신 끊김`;
+    $('bannerSub').textContent = (snap.source.last_ok ? `마지막 수신 ${hms(snap.source.last_ok)}` : '서버 시작 후 수신 없음')
+      + ' · 회선이 복구되면 끊긴 동안의 데이터도 채워집니다';
+  }
+}
+
+// 연결이 잠깐 끊기면 EventSource 가 5초 뒤 스스로 다시 붙는다.
+// 단, WAS 재시작 중 Apache 가 503 처럼 오류 응답을 주면 브라우저는 재접속을 멈추므로(EventSource 규칙)
+// 그때는 직접 새로 연결한다 (5초부터 최대 60초 간격). 60초 넘게 아무것도 못 받아도 새로 연결한다.
+let es = null, retryMs = 5000, lastConnect = 0;
+function connect(){
+  if (es) es.close();
+  lastConnect = Date.now();
+  es = new EventSource(`${BASE}/api/lines/${encodeURIComponent(lineId)}/stream?term=${encodeURIComponent(term)}`);
+  es.addEventListener('snapshot', e => {
+    snap = JSON.parse(e.data); lastMsg = Date.now(); retryMs = 5000;
+    clockOffset = new Date(snap.server_time).getTime() - Date.now();  // TV 시계가 틀려도 서버 시각으로 표시
+    render(snap); tick();
+  });
+  es.onerror = () => {
+    if (es.readyState === EventSource.CLOSED) {
+      setTimeout(connect, retryMs);
+      retryMs = Math.min(retryMs * 2, 60000);
+    }
+  };
+}
+setInterval(() => {
+  const quiet = Date.now() - Math.max(lastMsg || 0, lastConnect);
+  if (quiet > 60000) connect();
+}, 5000);
+
+connect(); tick(); setInterval(tick, 500);
+// 브라우저 장시간 실행 대비, 하루 한 번 새로고침
+setTimeout(() => location.reload(), 24*3600*1000);
+}
+</script>
+</body>
+</html>

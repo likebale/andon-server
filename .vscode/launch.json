@@ -1,0 +1,26 @@
+{
+    // Use IntelliSense to learn about possible attributes.
+    // Hover to view descriptions of existing attributes.
+    // For more information, visit: https://go.microsoft.com/fwlink/?linkid=830387
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "type": "java",
+            "name": "Current File",
+            "request": "launch",
+            "mainClass": "${file}"
+        },
+        {
+            "type": "java",
+            "name": "AndonApplication",
+            "request": "launch",
+            "mainClass": "com.hsl.andon.AndonApplication",
+            "projectName": "com.hsl-andon-server",
+            "cwd": "${workspaceFolder}",
+            "env": {
+                // 안돈 설정 파일 (경로에 공백이 있어도 되도록 -D 대신 환경변수 사용)
+                "ANDON_CONFIG": "${workspaceFolder}/deploy/andon.yml"
+            }
+        }
+    ]
+}

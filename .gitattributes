@@ -1,0 +1,4 @@
+# 리눅스 서버에서 실행하는 파일은 줄바꿈을 LF 로 고정
+*.sh   text eol=lf
+*.conf text eol=lf
+*.yml  text eol=lf
