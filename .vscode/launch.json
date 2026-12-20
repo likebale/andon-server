@@ -19,7 +19,9 @@
             "cwd": "${workspaceFolder}",
             "env": {
                 // 안돈 설정 파일 (경로에 공백이 있어도 되도록 -D 대신 환경변수 사용)
-                "ANDON_CONFIG": "${workspaceFolder}/deploy/andon.yml"
+                "ANDON_CONFIG": "${workspaceFolder}/deploy/andon.yml",
+                // Target 캐시(H2). 지정하지 않으면 내장 Tomcat 임시 폴더에 생겨 실행할 때마다 새로 만들어짐
+                "ANDON_CACHE": "${workspaceFolder}/data/andon/andon-cache"
             }
         }
     ]
